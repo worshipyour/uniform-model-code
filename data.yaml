@@ -1,0 +1,13 @@
+
+path: /home/sunyu/200309/data/yolov8+/yolov13_yuv_3c/sample_100/
+train: images/train
+val: images/train
+
+nc: 1
+
+# Classes
+names: ['hand']
+kpt_shape: [21, 3]  
+#kmean: True
+#nc: 17
+#normalize: False

@@ -1,0 +1,16 @@
+/weights/
+/runs/
+/datasets/
+/images/
+/labels*/
+*.pt
+*.pth
+*.ckpt
+*.safetensors
+*.onnx
+*.engine
+*.csv
+*.jpg
+*.jpeg
+*.png
+*.mp4

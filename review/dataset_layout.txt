@@ -1,0 +1,22 @@
+Dataset YAML: data_body_face_pose_seg.yaml
+Known dataset subdirectories:
+
+配置所在目录
+  images/
+    train/
+    val/
+  labels/
+    train/
+    val/
+  labels_body/
+    train/
+    val/
+  labels_face/
+    train/
+    val/
+  labels_mask_body/
+    train/
+    val/
+  labels_mask_face/
+    train/
+    val/

@@ -1,0 +1,8 @@
+path: "/DATASET_ROOT/"
+train: images/train
+val: images/val
+nc: 2
+names:
+  0: person
+  1: face
+kpt_shape: [21, 3]
