@@ -68,6 +68,8 @@ def training_args(parsed, source_yaml):
     args.update(data=str(Path(data).expanduser().resolve()), batch=batch,
                 device="cpu" if parsed.device == "cpu" else "",
                 epochs=parsed.epochs, resume=False, val=True, save=True, patience=0, exist_ok=False)
+    if parsed.no_amp:
+        args["amp"] = False
     return args
 
 
@@ -122,6 +124,8 @@ def main():
     parser.add_argument("--device", required=True, help="One device shared by both arms, for example 0")
     parser.add_argument("--batch", type=int, help="Fixed batch override for both arms")
     parser.add_argument("--data", type=Path, help="Data YAML override for both arms")
+    parser.add_argument("--no-amp", action="store_true",
+                        help="Use FP32 in both arms when the AMP check weights are unavailable")
     parsed = parser.parse_args()
     if parsed.epochs < 1 or not (parsed.device.isdecimal() or parsed.device == "cpu"):
         parser.error("Use positive --epochs and a single GPU index or cpu for --device.")
@@ -140,6 +144,8 @@ def main():
     snapshot = output / "start.pt"
     digest = snapshot_checkpoint(checkpoint, snapshot)
     print(f"Output: {output}\nStarting checkpoint SHA-256: {digest}\nCUDA_VISIBLE_DEVICES={visible_device}", flush=True)
+    if parsed.no_amp:
+        print(f"AMP disabled for both arms; batch={common['batch']}", flush=True)
 
     scores = {}
     for name, flip in (("control", common["fliplr"]), ("no_flip", 0.0)):
@@ -160,6 +166,7 @@ def main():
         scores[name] = last_metrics(output / name / "results.csv", parsed.epochs)
 
     table = [f"# Pose flip comparison after {parsed.epochs} new epochs", "",
+             f"Common options: batch={common['batch']}, amp={common.get('amp', 'default')}", "",
              "| Metric | Original flip | No horizontal flip | Δ (percentage points) |",
              "|---|---:|---:|---:|"]
     for metric, _ in METRICS:
