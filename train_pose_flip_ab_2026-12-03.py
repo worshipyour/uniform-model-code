@@ -8,6 +8,7 @@ from datetime import datetime, timedelta, timezone
 import hashlib
 import json
 import math
+import os
 from pathlib import Path
 import shutil
 import subprocess
@@ -63,15 +64,38 @@ def training_args(parsed, source_yaml):
 
     for key in ("save_dir", "model", "mode", "cfg"):
         args.pop(key, None)
-    args.update(data=str(Path(data).expanduser().resolve()), batch=batch, device=parsed.device,
+    # An empty GPU device preserves the mask instead of letting this fork replace it.
+    args.update(data=str(Path(data).expanduser().resolve()), batch=batch,
+                device="cpu" if parsed.device == "cpu" else "",
                 epochs=parsed.epochs, resume=False, val=True, save=True, patience=0, exist_ok=False)
     return args
 
 
+def cuda_mask(device):
+    if device == "cpu":
+        return "-1"
+    inherited = os.environ.get("CUDA_VISIBLE_DEVICES")
+    if inherited is None:
+        return device
+    visible = inherited.split(",")
+    index = int(device)
+    if index >= len(visible) or visible[index].strip() in ("", "-1"):
+        raise ValueError(f"GPU index {device} is outside CUDA_VISIBLE_DEVICES={inherited!r}.")
+    return visible[index].strip()
+
+
 def train_job(path):
+    job = json.loads(Path(path).read_text(encoding="utf-8"))
+    # The fork probes CUDA while importing its model modules. Set the mask first.
+    os.environ["CUDA_VISIBLE_DEVICES"] = job["cuda_visible_devices"]
+    import torch
+
+    if job["training_args"]["device"] != "cpu" and (
+        not torch.cuda.is_available() or torch.cuda.device_count() != 1
+    ):
+        raise RuntimeError(f"Expected one usable CUDA device with mask {job['cuda_visible_devices']!r}.")
     from ultralytics import YOLO
 
-    job = json.loads(Path(path).read_text(encoding="utf-8"))
     model = YOLO(job["checkpoint"])
     if model.task != "segment_pose":
         raise ValueError("The starting checkpoint must already have the SegmentPose head.")
@@ -108,19 +132,21 @@ def main():
     if not checkpoint.is_file() or checkpoint.suffix != ".pt":
         raise FileNotFoundError(f"Missing SegmentPose .pt checkpoint: {checkpoint}")
     common = training_args(parsed, source_yaml)
+    visible_device = cuda_mask(parsed.device)
     stamp = datetime.now(timezone(timedelta(hours=8))).strftime("%Y-%m-%d_%H%M%S_%f")
     output = ROOT / "runs" / "pose_flip_ab" / stamp
     output.mkdir(parents=True)
     shutil.copyfile(str(source_yaml), str(output / "source_args.yaml"))
     snapshot = output / "start.pt"
     digest = snapshot_checkpoint(checkpoint, snapshot)
-    print(f"Output: {output}\nStarting checkpoint SHA-256: {digest}", flush=True)
+    print(f"Output: {output}\nStarting checkpoint SHA-256: {digest}\nCUDA_VISIBLE_DEVICES={visible_device}", flush=True)
 
     scores = {}
     for name, flip in (("control", common["fliplr"]), ("no_flip", 0.0)):
         args = dict(common, project=str(output), name=name, fliplr=flip)
         job_path = output / f"{name}.json"
         job_path.write_text(json.dumps({"checkpoint": str(snapshot), "sha256": digest,
+                                        "cuda_visible_devices": visible_device,
                                         "training_args": args}, indent=2), encoding="utf-8")
         log_path = output / f"{name}.log"
         print(f"{name}: fliplr={flip}, log: {log_path}", flush=True)
