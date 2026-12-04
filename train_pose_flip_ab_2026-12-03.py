@@ -2,6 +2,7 @@
 """Compare the original horizontal flip probability with fliplr=0 on SegmentPose."""
 
 import argparse
+from collections import deque
 import csv
 from datetime import datetime, timedelta, timezone
 import hashlib
@@ -124,8 +125,12 @@ def main():
         log_path = output / f"{name}.log"
         print(f"{name}: fliplr={flip}, log: {log_path}", flush=True)
         with log_path.open("w", encoding="utf-8") as log:
-            subprocess.run([sys.executable, "-u", str(Path(__file__).resolve()), "--train-job", str(job_path)],
-                           cwd=str(ROOT), stdout=log, stderr=subprocess.STDOUT, check=True)
+            result = subprocess.run([sys.executable, "-u", str(Path(__file__).resolve()), "--train-job", str(job_path)],
+                                    cwd=str(ROOT), stdout=log, stderr=subprocess.STDOUT)
+        if result.returncode:
+            with log_path.open(encoding="utf-8", errors="replace") as log:
+                print("".join(deque(log, maxlen=60)), end="", file=sys.stderr)
+            raise SystemExit(f"{name} failed with exit code {result.returncode}. Full log: {log_path}")
         scores[name] = last_metrics(output / name / "results.csv", parsed.epochs)
 
     table = [f"# Pose flip comparison after {parsed.epochs} new epochs", "",
